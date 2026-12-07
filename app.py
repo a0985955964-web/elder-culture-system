@@ -13,10 +13,11 @@ RATE_WORK_FEE = 196
 LIMIT_WORK_HOURS_MONTH = 15
 
 # -----------------------------------------------------------------------------
-# 🔗 已設定好的 Google 表單與連動網址
+# 🔗 已設定好的 Google 表單與無快取即時連動網址
 # -----------------------------------------------------------------------------
 SPREADSHEET_ID = "1v95evJoAwJcorh_ZOLFcoYi9DchgwB_g2vvGAGC-FL8"
-CSV_READ_URL = f"https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/export?format=csv"
+# 改用 gviz/tq 端點，解決 Google 試算表刪除資料後快取延遲的問題
+CSV_READ_URL = f"https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv"
 
 # 表單發送網址
 FORM_RESPONSE_URL = "https://docs.google.com/forms/d/e/1FAIpQLSezslon8cEj-oz3jTightu8mlbYgDZM_4g0oSc2FiIGb2pE0A/formResponse"
@@ -40,7 +41,7 @@ COLUMNS = [
     "日期", "申請處室", "活動型態", "年級班級", "主辦/授課教師", "人員/耆老姓名", "課程/活動/工作項目", "支領類別", "登記時數/節數", "備註"
 ]
 
-# 各年級、各教師之最新配額設定 (承彥老師加 20 節變更為 92 節)
+# 各年級、各教師之最新配額設定 (承彥老師 92 節)
 GRADE_QUOTAS = {
     "一年級": {
         "玉如": 36,
@@ -80,8 +81,7 @@ GRADE_QUOTAS = {
     }
 }
 
-# 自動從 Google 試算表讀取歷史紀錄
-@st.cache_data(ttl=2)
+# 自動從 Google 試算表即時讀取歷史紀錄
 def load_data_from_gsheets():
     try:
         url_with_ts = f"{CSV_READ_URL}&_ts={int(time.time())}"
@@ -91,7 +91,12 @@ def load_data_from_gsheets():
         for col in COLUMNS:
             if col not in df.columns:
                 df[col] = ""
-        return df[COLUMNS]
+        df = df[COLUMNS]
+        # 過濾掉完全空白的列（防止試算表僅清空儲存格而未刪除整列）
+        df = df.dropna(how="all")
+        df = df[df["人員/耆老姓名"].astype(str).str.strip() != ""]
+        df = df[df["人員/耆老姓名"].astype(str).str.lower() != "nan"]
+        return df
     except Exception as e:
         return pd.DataFrame(columns=COLUMNS)
 
@@ -179,7 +184,6 @@ if submitted:
                     success_count += 1
             
             time.sleep(1.5)
-            st.cache_data.clear()
             st.session_state.records = load_data_from_gsheets()
 
         if success_count > 0:
@@ -216,38 +220,31 @@ with tab2:
     if not df.empty:
         df["登記時數/節數"] = pd.to_numeric(df["登記時數/節數"], errors="coerce").fillna(0)
         
-        # 1. 篩選出該年級 + 協同耆老類別 (排除工作費)
         grade_df = df[
             (df["年級班級"] == selected_grade) & 
             (df["支領類別"].str.contains("鐘點費|授課", na=False))
         ]
         
-        # 取得該年級預設的老師配額字典
         current_grade_quotas = GRADE_QUOTAS.get(selected_grade, {})
         
-        # 統計該年級已登記的老師節數
         if not grade_df.empty:
             used_summary = grade_df.groupby("主辦/授課教師")["登記時數/節數"].sum().to_dict()
         else:
             used_summary = {}
 
-        # 建立展示資料
         summary_rows = []
         
-        # 包含有設定配額的老師 + 實際有填單的老師
         all_teachers_in_grade = set(current_grade_quotas.keys())
         for t in used_summary.keys():
             all_teachers_in_grade.add(str(t))
 
         for teacher_name in all_teachers_in_grade:
-            # 尋找已使用節數
             used_h = 0.0
             for u_k, u_v in used_summary.items():
                 if teacher_name in str(u_k):
                     used_h += u_v
             
-            # 尋找該年級配額
-            quota_h = 12 # 預設保底
+            quota_h = 12
             for q_k, q_v in current_grade_quotas.items():
                 if q_k in teacher_name:
                     quota_h = q_v
@@ -277,7 +274,6 @@ with tab2:
             st.write(f"### 📊 【{selected_grade}】教師協同節數監控表")
             st.dataframe(summary_df, use_container_width=True)
             
-            # 數據卡片直觀呈現
             st.markdown(f"#### 📌 {selected_grade} 各教師即時卡片")
             cols = st.columns(min(max(len(summary_df), 1), 4))
             for idx, row in summary_df.iterrows():
