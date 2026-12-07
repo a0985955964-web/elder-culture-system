@@ -357,11 +357,54 @@ with tab3:
                 st.dataframe(final_person_summary, use_container_width=True)
                 
                 st.write(f"### 🏢 {selected_month} 月份 - 處室經費分攤總計")
-                st.dataframe(dept_summary, use_container_width=True)
-                
-                col1, col2, col3, col4, col5 = st.columns(5)
+               col1, col2, col3, col4, col5 = st.columns(5)
                 col1.metric("實驗教育 (400元/節)", f"NT$ {final_person_summary['實驗教育金額'].sum():,.0f}")
                 col2.metric("沉浸式 (405元/節)", f"NT$ {final_person_summary['沉浸式金額'].sum():,.0f}")
                 col3.metric("活化子四 (405元/節)", f"NT$ {final_person_summary['活化子四金額'].sum():,.0f}")
                 col4.metric("工作費 (196元/時)", f"NT$ {final_person_summary['工作費金額'].sum():,.0f}")
-                col5.metric("
+                col5.metric("本月應發放總金額", f"NT$ {final_person_summary['總金額'].sum():,.0f}")
+
+                output_filename = f"{selected_month}_課研處經費分攤表與清冊.xlsx"
+                m_df_export = m_df.copy()
+                m_df_export.index = range(1, len(m_df_export) + 1)
+                
+                with pd.ExcelWriter(output_filename, engine='openpyxl') as writer:
+                    final_person_summary.to_excel(writer, index=True, sheet_name="個人領據清冊")
+                    dept_summary.to_excel(writer, index=True, sheet_name="處室分攤表")
+                    m_df_export.to_excel(writer, index=True, sheet_name="當月明細")
+                    
+                with open(output_filename, "rb") as file:
+                    st.download_button(
+                        label="📥 下載本月經費分攤表與清冊 (Excel)",
+                        data=file,
+                        file_name=output_filename,
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    )
+    else:
+        st.info("尚無統計數據。")
+
+with tab4:
+    st.subheader("📈 處室、項目與人員時數統計")
+    df = load_data_from_gsheets()
+    if not df.empty:
+        df["登記時數/節數"] = pd.to_numeric(df["登記時數/節數"], errors="coerce").fillna(0)
+        
+        col_a, col_b = st.columns(2)
+        with col_a:
+            st.write("#### 1. 課研處累積申請總時數/節數")
+            st_dept = df.groupby("申請處室")["登記時數/節數"].sum().reset_index()
+            st_dept.index = range(1, len(st_dept) + 1)
+            st.dataframe(st_dept, use_container_width=True)
+            
+        with col_b:
+            st.write("#### 2. 各計畫/活動型態分布")
+            st_act = df.groupby("活動型態")["登記時數/節數"].sum().reset_index()
+            st_act.index = range(1, len(st_act) + 1)
+            st.dataframe(st_act, use_container_width=True)
+
+        st.write("#### 3. 個人支領類別與總時數/節數")
+        st_person = df.groupby(["人員/耆老姓名", "支領類別"])["登記時數/節數"].sum().unstack(fill_value=0).reset_index()
+        st_person.index = range(1, len(st_person) + 1)
+        st.dataframe(st_person, use_container_width=True)
+    else:
+        st.info("尚無統計數據。")
