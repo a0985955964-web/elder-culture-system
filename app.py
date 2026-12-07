@@ -17,7 +17,6 @@ LIMIT_WORK_HOURS_MONTH = 15
 # 🔗 已設定好的 Google 表單與無快取即時連動網址
 # -----------------------------------------------------------------------------
 SPREADSHEET_ID = "1v95evJoAwJcorh_ZOLFcoYi9DchgwB_g2vvGAGC-FL8"
-# 預設讀取第一個工作表分頁（表單回覆 1），且避免 Google 快取延遲
 CSV_READ_URL = f"https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}/gviz/tq?tqx=out:csv"
 
 # 表單發送網址
@@ -221,7 +220,6 @@ with tab2:
     if not df.empty:
         df["登記時數/節數"] = pd.to_numeric(df["登記時數/節數"], errors="coerce").fillna(0)
         
-        # 包含所有鐘點費與活化子四授課類別
         grade_df = df[
             (df["年級班級"] == selected_grade) & 
             (df["支領類別"].str.contains("鐘點費|授課|活化子四", na=False))
@@ -357,7 +355,9 @@ with tab3:
                 st.dataframe(final_person_summary, use_container_width=True)
                 
                 st.write(f"### 🏢 {selected_month} 月份 - 處室經費分攤總計")
-               col1, col2, col3, col4, col5 = st.columns(5)
+                st.dataframe(dept_summary, use_container_width=True)
+                
+                col1, col2, col3, col4, col5 = st.columns(5)
                 col1.metric("實驗教育 (400元/節)", f"NT$ {final_person_summary['實驗教育金額'].sum():,.0f}")
                 col2.metric("沉浸式 (405元/節)", f"NT$ {final_person_summary['沉浸式金額'].sum():,.0f}")
                 col3.metric("活化子四 (405元/節)", f"NT$ {final_person_summary['活化子四金額'].sum():,.0f}")
